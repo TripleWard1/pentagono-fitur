@@ -403,7 +403,7 @@ export default function Home() {
           </div>
 
           <div className="calendar-footer">
-            <span><Info size={14} /> Cada atividade dura 30 min e reserva os 30 min seguintes para arrumação. Ex.: 16:00 → próxima atividade às 17:00.</span>
+            <span><Info size={14} /> Entre duas atividades basta uma pausa de 30 min (arrumação de uma e preparação da seguinte). Ex.: 16:00 → próxima atividade às 17:00.</span>
             <div className="availability-summary"><span><i className="avail-dot" />{availableCount} livres</span><span><i className="reserved-dot" />{dayReservations.length} reservados</span><span><i className="blocked-dot" />{blockedCount} intervalos</span></div>
           </div>
         </section>
@@ -448,7 +448,7 @@ export default function Home() {
             <div className="form-row"><div><label htmlFor="responsible">Técnico responsável</label><input id="responsible" maxLength={100} value={responsible} onChange={(e) => setResponsible(e.target.value)} placeholder="Nome completo" /></div><div><label htmlFor="contact">Contacto</label><input id="contact" maxLength={120} value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Email ou telefone" /></div></div>
             <label htmlFor="notes">Descrição da ação <span className="optional">OPCIONAL · VISÍVEL NO ECRÃ</span></label>
             <textarea id="notes" maxLength={500} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Descreve brevemente a atividade para aparecer no ecrã do stand" />
-            {!editing && <div className="modal-warning"><Info size={15} /><span>O bloco seguinte fica reservado para 30 min de arrumação. A próxima atividade pode começar uma hora depois.</span></div>}
+            {!editing && <div className="modal-warning"><Info size={15} /><span>O bloco seguinte fica livre como pausa de 30 min entre atividades. A próxima atividade pode começar às {modalTime ? (TIMES[TIMES.indexOf(modalTime) + 2] ?? "19:00") : ""}.</span></div>}
             <div className="modal-buttons"><button className="button-secondary" type="button" onClick={closeModal}>Cancelar</button><button className="button-primary" type="submit" disabled={saving}>{saving ? "A guardar…" : editing ? "Guardar alterações" : "Confirmar reserva"}<ChevronRight size={16} /></button></div>
           </form>
         </section>

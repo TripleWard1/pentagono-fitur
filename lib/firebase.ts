@@ -77,7 +77,9 @@ function lockId(dayIndex: number, timeSlot: string) {
 function dailyCounterId(dayIndex: number, municipality: Municipality) {
   return `${dayIndex}_${MUNICIPALITY_KEYS[municipality]}`;
 }
-const LOCK_SCHEMA_VERSION = 'after-only-v2';
+// v3: besides rebuilding the locks, the migration deletes stale lock documents left by earlier
+// rules, so a slot the calendar shows as free can never be refused by an old leftover lock.
+const LOCK_SCHEMA_VERSION = 'after-only-v3';
 function lockSchemaRef() {
   return doc(db!, 'system', 'slotLockSchema');
 }
@@ -101,6 +103,7 @@ export async function ensureSlotLockSchema() {
   if (currentSchema.exists() && currentSchema.data().version === LOCK_SCHEMA_VERSION) return;
 
   const existingReservations = await getDocs(collection(db, 'reservations'));
+  const existingLocks = await getDocs(collection(db, 'slotLocksV2'));
   const lockDocs = new Map<string, { dayIndex: number; timeSlot: string; reservationId: string; kind: string; municipality: Municipality }>();
   for (const snap of existingReservations.docs) {
     const reservation = { ...snap.data(), id: snap.id } as Reservation;
@@ -130,6 +133,9 @@ export async function ensureSlotLockSchema() {
     // the project's TypeScript target is ES5 (as configured by Next.js).
     lockDocs.forEach((lock, id) => {
       transaction.set(doc(db!, 'slotLocksV2', id), lock);
+    });
+    existingLocks.docs.forEach((snap) => {
+      if (!lockDocs.has(snap.id)) transaction.delete(snap.ref);
     });
     transaction.set(schemaRef, {
       version: LOCK_SCHEMA_VERSION,

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
   firebaseConfigured, ensureAnonymousSignIn, ensureSlotLockSchema, subscribeReservations,
-  createReservationCloud, updateReservationCloud, deleteReservationCloud,
+  createReservationCloud, updateReservationCloud, moveReservationCloud, deleteReservationCloud,
   LOCAL_STORAGE_KEY,
 } from "@/lib/firebase";
 import type { Reservation as FirebaseReservation } from "@/lib/firebase";
@@ -168,6 +168,14 @@ export default function Home() {
     .sort((a, b) => a.dayIndex - b.dayIndex || TIMES.indexOf(a.timeSlot) - TIMES.indexOf(b.timeSlot)),
   [reservations, municipality, query, showAll]);
 
+  // Horários a que a reserva em edição pode passar: o atual e os livres (sem vizinhos ocupados), ignorando a própria reserva.
+  const editableTimes = editing
+    ? TIMES.filter((t, i) => {
+        const others = reservations.filter((r) => r.dayIndex === editing.dayIndex && r.id !== editing.id);
+        return !others.some((r) => r.timeSlot === t || r.timeSlot === TIMES[i - 1] || r.timeSlot === TIMES[i + 1]);
+      })
+    : [];
+
   function openNew(time: string) {
     if (getAt(day, time) || isBlocked(day, time)) return;
     if (dailyUsed >= 3) {
@@ -204,11 +212,17 @@ export default function Home() {
 
     if (editing) {
       const updatedFields = { actionName: actionName.trim(), responsible: responsible.trim(), contact: contact.trim(), notes: notes.trim() };
+      const moving = modalTime !== editing.timeSlot;
+      if (moving && !editableTimes.includes(modalTime)) {
+        setToast("Esse horário já não está disponível. Escolhe outro.");
+        return;
+      }
       setSaving(true);
       try {
-        if (firebaseConfigured) await updateReservationCloud(editing.id, updatedFields);
-        else setReservations((previous) => previous.map((r) => r.id === editing.id ? { ...r, ...updatedFields } : r));
-        setToast("Alterações guardadas.");
+        if (moving && firebaseConfigured) await moveReservationCloud(editing.id, modalTime, updatedFields);
+        else if (firebaseConfigured) await updateReservationCloud(editing.id, updatedFields);
+        else setReservations((previous) => previous.map((r) => r.id === editing.id ? { ...r, ...updatedFields, timeSlot: modalTime } : r));
+        setToast(moving ? `Horário alterado para ${modalTime}.` : "Alterações guardadas.");
         setModalTime(null);
         setEditing(null);
       } catch (error) {
@@ -443,6 +457,10 @@ export default function Home() {
           <div className="modal-title-row"><div><span className="modal-kicker">{editing ? "EDITAR MARCAÇÃO" : "NOVA MARCAÇÃO"}</span><h2 id="modal-title">{editing ? "Atualizar ação" : "Reservar horário"}</h2></div><div className="modal-time"><strong>{modalTime}</strong><span>– {getEndTime(modalTime)}</span></div></div>
           <div className="modal-context"><span className="context-color" style={{ background: selectedMeta.color }} /><span>{municipality}</span><i />{DAYS[day].short} <span className="context-limit">{editing ? "Reserva existente" : `${dailyUsed}/3 horários usados`}</span></div>
           <form onSubmit={saveReservation}>
+            {editing && <><label htmlFor="edit-time">Horário <span className="optional">SÓ APARECEM OS LIVRES</span></label>
+            <select id="edit-time" value={modalTime} onChange={(e) => setModalTime(e.target.value)}>
+              {editableTimes.map((t) => <option key={t} value={t}>{t} – {getEndTime(t)}{t === editing.timeSlot ? " (atual)" : ""}</option>)}
+            </select></>}
             <label htmlFor="action-name">Nome da ação <span className="required">*</span></label>
             <input id="action-name" autoFocus required maxLength={120} value={actionName} onChange={(e) => setActionName(e.target.value)} placeholder="Ex.: Prova de produtos locais" />
             <div className="form-row"><div><label htmlFor="responsible">Técnico responsável</label><input id="responsible" maxLength={100} value={responsible} onChange={(e) => setResponsible(e.target.value)} placeholder="Nome completo" /></div><div><label htmlFor="contact">Contacto</label><input id="contact" maxLength={120} value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Email ou telefone" /></div></div>

@@ -1375,3 +1375,7 @@ body, .app-shell { background: #fff; }
 @media (max-width: 750px) {
   .screen-activity-time { align-self: start; }
 }
+
+/* V21: seletor de horário na edição */
+.booking-modal select { display: block; width: 100%; padding: 10px 11px; margin-bottom: 14px; border: 1px solid #c5cec4; border-radius: 10px; background: #fafbf6; color: var(--ink); font-size: 12px; font-weight: 700; }
+@media (max-width: 700px) { .booking-modal select { font-size: 16px; } }

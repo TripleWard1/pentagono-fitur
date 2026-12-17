@@ -185,6 +185,58 @@ export async function updateReservationCloud(id: string, fields: Pick<Reservatio
   await updateDoc(doc(db, 'reservations', id), { ...fields, updatedAt: Date.now() });
 }
 
+/**
+ * Muda a hora de uma reserva (no mesmo dia) numa única transação: valida os novos bloqueios,
+ * liberta os antigos e recria a reserva. Usa apagar + criar para não depender de alterações
+ * às regras da Firestore. O contador diário mantém-se.
+ */
+export async function moveReservationCloud(
+  id: string,
+  newTime: string,
+  fields: Pick<Reservation, 'actionName' | 'responsible' | 'contact' | 'notes'>,
+) {
+  if (!db) throw new Error('Firebase não está configurado.');
+  const oldRef = doc(db, 'reservations', id);
+  const schemaRef = lockSchemaRef();
+  const newId = `${id}-m${Date.now().toString(36)}`;
+  const newRef = doc(db, 'reservations', newId);
+
+  await runTransaction(db, async (transaction) => {
+    const schemaSnapshot = await transaction.get(schemaRef);
+    if (!schemaSnapshot.exists() || schemaSnapshot.data().version !== LOCK_SCHEMA_VERSION) {
+      throw new Error('A agenda ainda está a preparar os intervalos. Atualiza a página e tenta novamente.');
+    }
+    const oldSnapshot = await transaction.get(oldRef);
+    if (!oldSnapshot.exists()) throw new Error('A reserva já foi removida noutro dispositivo. Atualiza o calendário.');
+    const old = oldSnapshot.data() as Reservation;
+
+    const oldLockRefs = slotsToLock(old.timeSlot).map((time) => doc(db!, 'slotLocksV2', lockId(old.dayIndex, time)));
+    const newLocks = slotsToLock(newTime).map((time) => ({ time, ref: doc(db!, 'slotLocksV2', lockId(old.dayIndex, time)) }));
+    const oldSnaps = [];
+    for (const ref of oldLockRefs) oldSnaps.push(await transaction.get(ref));
+    const newSnaps = [];
+    for (const lock of newLocks) newSnaps.push(await transaction.get(lock.ref));
+
+    // O novo horário (e o bloco de pausa a seguir) tem de estar livre, ignorando os bloqueios desta própria reserva.
+    if (newSnaps.some((snapshot) => snapshot.exists() && snapshot.data().reservationId !== id)) {
+      throw new Error('Esse horário ou a pausa a seguir foi entretanto ocupado. Atualiza o calendário e escolhe outro horário.');
+    }
+
+    oldSnaps.forEach((snapshot, index) => {
+      if (snapshot.exists() && snapshot.data().reservationId === id) transaction.delete(oldLockRefs[index]);
+    });
+    const now = Date.now();
+    transaction.delete(oldRef);
+    transaction.set(newRef, { ...old, ...fields, id: newId, timeSlot: newTime, createdAt: old.createdAt ?? now, updatedAt: now });
+    newLocks.forEach(({ time, ref }) => transaction.set(ref, {
+      reservationId: newId,
+      dayIndex: old.dayIndex,
+      timeSlot: time,
+      kind: time === newTime ? 'reserved' : 'buffer',
+    }));
+  });
+}
+
 export async function deleteReservationCloud(id: string) {
   if (!db) throw new Error('Firebase não está configurado.');
   const reservationRef = doc(db, 'reservations', id);
